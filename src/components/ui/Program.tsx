@@ -88,47 +88,46 @@ export const Program = React.forwardRef<HTMLDivElement, ProgramProps>(
                     alignItems="baseline"
                     mb={4}
                     width="100%"
+                    gap={2}
                   >
                     <Text
                       fontSize="var(--perf-title-size)"
                       fontWeight="600"
                       color="var(--text-primary)"
                       className={playfair.className}
-                      maxWidth="40%"
+                      flex="0 1 auto"
+                      maxWidth="58%"
+                      minWidth={0}
                     >
                       {item.title}
                     </Text>
                     <Box 
-                      display="flex" 
-                      alignItems="baseline"
-                      flex="1"
-                      minWidth="0"
+                      flex="1 1 12px"
+                      minWidth="12px"
+                      overflow="hidden"
                     >
                       <Text 
                         as="span" 
                         color="var(--text-secondary)" 
                         fontSize="var(--perf-composer-size)"
-                        mx={2}
-                        flexGrow={1}
+                        display="block"
                         overflow="hidden"
-                        style={{
-                          width: "100%",
-                          textOverflow: "clip",
-                          whiteSpace: "nowrap",
-                          letterSpacing: "0.5em"
-                        }}
+                        whiteSpace="nowrap"
+                        letterSpacing="0.35em"
                       >
-                        {".".repeat(100)}
-                      </Text>
-                      <Text
-                        fontSize="var(--perf-composer-size)"
-                        fontWeight="600"
-                        color="var(--text-primary)"
-                        textAlign="right"
-                      >
-                        {item.rightText}
+                        {".".repeat(80)}
                       </Text>
                     </Box>
+                    <Text
+                      fontSize="var(--perf-composer-size)"
+                      fontWeight="600"
+                      color="var(--text-primary)"
+                      textAlign="right"
+                      flex="0 0 auto"
+                      whiteSpace="nowrap"
+                    >
+                      {item.rightText}
+                    </Text>
                   </Box>
                   
                   <Box display="flex" justifyContent="space-between">

@@ -1,5 +1,6 @@
 import "@/styles/globals.css";
 import type { AppProps } from "next/app";
+import { useRouter } from "next/router";
 import { Provider } from '@/components/ui/provider'
 
 function RecitalBanner() {
@@ -14,6 +15,7 @@ function RecitalBanner() {
         padding: '10px 16px',
         fontSize: '15px',
         fontWeight: 500,
+        lineHeight: 1.45,
         textDecoration: 'none',
       }}
     >
@@ -23,9 +25,12 @@ function RecitalBanner() {
 }
 
 export default function App({ Component, pageProps }: AppProps) {
+  const router = useRouter();
+  const hideBanner = router.pathname === '/secret-santa';
+
   return (
     <Provider>
-      <RecitalBanner />
+      {!hideBanner && <RecitalBanner />}
       <Component {...pageProps} />
     </Provider>
   );

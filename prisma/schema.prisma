@@ -34,4 +34,24 @@ model Performance {
   updatedAt   DateTime @updatedAt
 
   @@index([concertId])
+}
+
+model SecretSantaSettings {
+  id        String    @id
+  revealed  Boolean   @default(false)
+  drawnAt   DateTime?
+  updatedAt DateTime  @updatedAt
+}
+
+model SecretSantaParticipant {
+  id        String   @id @default(cuid())
+  name      String
+  wishlist  String   @default("")
+  token     String   @unique
+  claimCode String   @unique
+  gifteeId  String?  @unique
+  giftee    SecretSantaParticipant? @relation("Assignment", fields: [gifteeId], references: [id], onDelete: SetNull)
+  giver     SecretSantaParticipant? @relation("Assignment")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 } 
