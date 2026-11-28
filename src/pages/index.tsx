@@ -1,7 +1,7 @@
 import Head from "next/head";
 import { Great_Vibes, Playfair_Display } from "next/font/google";
 import Concert from "@/components/Concert";
-import { Box } from "@chakra-ui/react";
+import { Box, Text } from "@chakra-ui/react";
 import { useEffect, useState } from "react";
 import { GetLatestConcertResponse, getLatestConcertResponseSchema } from "./api/concerts/latest";
 import { Spinner } from "@chakra-ui/react"
@@ -19,19 +19,28 @@ const playfair = Playfair_Display({
 
 export default function Home() {
   const [concert, setConcert] = useState<GetLatestConcertResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const { isAdmin } = useAdmin();
 
   useEffect(() => {
+    let cancelled = false;
     async function fetchLatestConcert() {
       try {
         const response = await fetch('/api/concerts/latest');
         const data = await response.json();
-        setConcert(getLatestConcertResponseSchema.parse(data));
+        const parsed = getLatestConcertResponseSchema.parse(data);
+        if (cancelled) return;
+        setConcert(parsed);
+        if (!parsed.success) setLoadError(parsed.error.message);
       } catch (error) {
         console.error('Error fetching latest concert:', error);
+        if (!cancelled) setLoadError('Could not load the concert.');
       }
     }
     fetchLatestConcert();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (
@@ -53,7 +62,12 @@ export default function Home() {
               <div className={`text-4xl mb-2 text-center ${greatVibes.className}`}>🎵</div>
             )}
             {concert?.success ? (
-              <Concert concert={concert.result} />) : (<Spinner />)}
+              <Concert concert={concert.result} />
+            ) : (
+              <Box minH="50vh" display="flex" alignItems="center" justifyContent="center">
+                {loadError ? <Text textAlign="center">{loadError}</Text> : <Spinner />}
+              </Box>
+            )}
           </Box>
         </div>
       </Box>

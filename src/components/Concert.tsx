@@ -11,6 +11,7 @@ import { DndContext, DragEndEvent, closestCenter } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useAdmin } from "@/lib/hooks/useAdmin";
 import { Program } from "./ui/Program";
+import { concertDateFromInput, concertDateInputValue, formatConcertDate } from "@/lib/dates";
 
 interface PerformanceFormValues {
     title: string
@@ -34,21 +35,21 @@ const playfair = Playfair_Display({
 
 /**
  * ZERO-PADDED NUMERIC STRING ORDERING SYSTEM
- * 
+ *
  * This system solves the drag-and-drop reordering problem without requiring database schema changes.
- * 
+ *
  * Key Features:
  * - Uses string format that sorts lexicographically in the same order as numerically
  * - Format: "0001000.000" (11 chars: 7 digits + decimal + 3 decimals)
  * - Backward compatible with existing string-based orders
  * - Infinite precision through decimal subdivision
  * - No string growth issues like the previous approach
- * 
+ *
  * Examples:
  * - Initial orders: "0001000.000", "0002000.000", "0003000.000"
  * - Drag between first two: generates "0001500.000"
  * - Multiple operations: "0001000.000" → "0001500.000" → "0001750.000" → "0001875.000"
- * 
+ *
  * Legacy Compatibility:
  * - Converts old formats: 'a' → 1000, 'b' → 2000, 'am' → 1100, etc.
  * - New operations always generate new format strings
@@ -58,27 +59,10 @@ const playfair = Playfair_Display({
 // Numeric string ordering system - uses zero-padded strings that sort lexicographically
 // but represent numbers (e.g., "0001000.000", "0001500.000", "0001750.000")
 function generateOrderBetween(before: string, after: string): string {
-    console.log('generateOrderBetween called with:', { before, after });
-
-    // Convert order strings to numbers, handling both old and new formats
     const beforeNum = parseOrderString(before);
     const afterNum = parseOrderString(after);
-
-    // Generate a number exactly halfway between
     const midNum = (beforeNum + afterNum) / 2;
-    
-    // Convert back to zero-padded string format
-    const result = formatOrderString(midNum);
-    
-    console.log('Order generation:', {
-        beforeNum,
-        afterNum,
-        midNum,
-        result,
-        verification: `${beforeNum} < ${midNum} < ${afterNum}: ${beforeNum < midNum && midNum < afterNum}`
-    });
-
-    return result;
+    return formatOrderString(midNum);
 }
 
 // Parse order string to number, handling both old string formats and new numeric formats
@@ -88,7 +72,7 @@ function parseOrderString(orderStr: string): number {
     if (!isNaN(num)) {
         return num;
     }
-    
+
     // Handle legacy string formats by converting to numeric equivalent
     // This provides backward compatibility with existing data
     if (orderStr === 'a0' || orderStr === 'a') return 1000;
@@ -101,12 +85,12 @@ function parseOrderString(orderStr: string): number {
     if (orderStr === 'h0' || orderStr === 'h') return 8000;
     if (orderStr === 'i0' || orderStr === 'i') return 9000;
     if (orderStr === 'j0' || orderStr === 'j') return 10000;
-    
+
     // Handle more complex legacy formats like 'am', 'amm', etc.
     if (orderStr.startsWith('a')) return 1000 + (orderStr.length - 1) * 100;
     if (orderStr.startsWith('b')) return 2000 + (orderStr.length - 1) * 100;
     if (orderStr.startsWith('c')) return 3000 + (orderStr.length - 1) * 100;
-    
+
     // Default fallback for any other string
     return orderStr.charCodeAt(0) * 100;
 }
@@ -115,11 +99,6 @@ function parseOrderString(orderStr: string): number {
 function formatOrderString(num: number): string {
     // Use 11 digits with 3 decimal places, zero-padded: "0001000.000"
     return num.toFixed(3).padStart(11, '0');
-}
-
-// Normalize order string to new format for consistent comparisons
-function normalizeOrderString(orderStr: string): string {
-    return formatOrderString(parseOrderString(orderStr));
 }
 
 // Helper function to reorder array items
@@ -134,6 +113,10 @@ export default function Concert({ concert }: { concert: ConcertType }) {
     const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
     const [performances, setPerformances] = useState(concert.performances);
     const [error, setError] = useState<string | null>(null);
+    const [isReorderMode, setIsReorderMode] = useState(false);
+    const [reorderSnapshot, setReorderSnapshot] = useState<typeof performances>([]);
+    const [reorderError, setReorderError] = useState<string | null>(null);
+    const [isSaving, setIsSaving] = useState(false);
     const { isAdmin } = useAdmin();
 
     // Use the frozen state directly from the concert
@@ -151,7 +134,14 @@ export default function Concert({ concert }: { concert: ConcertType }) {
         handleSubmit: handleSubmitEditForm,
         formState: { errors: errorsEditForm },
         reset: resetEditForm,
-    } = useForm<EditConcertFormValues>();
+    } = useForm<EditConcertFormValues>({
+        defaultValues: {
+            name: concert.name ?? "Salon",
+            date: concertDateInputValue(concert.date),
+            passcode: concert.passcode,
+            videoLink: concert.videoLink ?? "",
+        },
+    });
 
     const [isLoading, setIsLoading] = useState(false);
 
@@ -197,120 +187,62 @@ export default function Concert({ concert }: { concert: ConcertType }) {
         createPerformance(data);
     });
 
-    const handleDragEnd = async (event: DragEndEvent) => {
+    const handleEnterReorderMode = () => {
+        setReorderSnapshot([...performances]);
+        setReorderError(null);
+        setIsReorderMode(true);
+    };
+
+    const handleCancelReorder = () => {
+        setPerformances(reorderSnapshot);
+        setIsReorderMode(false);
+        setReorderError(null);
+    };
+
+    const handleSaveOrder = async () => {
+        setReorderError(null);
+        setIsSaving(true);
+
+        const updatedPerformances = performances.map((perf, index) => ({
+            ...perf,
+            order: formatOrderString(1000 * (index + 1)),
+        }));
+
+        try {
+            await Promise.all(
+                updatedPerformances.map((perf) =>
+                    fetch(`/api/performances/${perf.id}`, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            title: perf.title,
+                            composer: perf.composer,
+                            performers: perf.performers,
+                            order: perf.order,
+                        }),
+                    }).then(async (res) => {
+                        const data = await res.json();
+                        if (!res.ok) throw new Error(data.error?.message || 'Failed to update order');
+                        return data;
+                    })
+                )
+            );
+            setPerformances(updatedPerformances);
+            setIsReorderMode(false);
+        } catch (err) {
+            setReorderError(err instanceof Error ? err.message : 'Failed to save order');
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    const handleDragEnd = (event: DragEndEvent) => {
         const { active, over } = event;
-
         if (!over || active.id === over.id) return;
-
-        console.log('Drag end event:', { active, over });
 
         const oldIndex = performances.findIndex((p) => p.id === active.id);
         const newIndex = performances.findIndex((p) => p.id === over.id);
-
-        console.log('Performance indices:', { oldIndex, newIndex });
-
-        // Get the moved performance
-        const movedItem = performances[oldIndex];
-        console.log('Moving performance:', {
-            id: movedItem.id,
-            title: movedItem.title,
-            originalOrder: movedItem.order
-        });
-
-        // Create a temporary array with the item removed to get correct surrounding items
-        const tempPerformances = [...performances];
-        tempPerformances.splice(oldIndex, 1);
-
-        // Calculate the actual target index in the array without the moved item
-        const actualNewIndex = oldIndex < newIndex ? newIndex - 1 : newIndex;
-
-        // Get the surrounding items from the temporary array
-        const prevItem = actualNewIndex > 0 ? tempPerformances[actualNewIndex - 1] : null;
-        const nextItem = actualNewIndex < tempPerformances.length ? tempPerformances[actualNewIndex] : null;
-
-        console.log('Correct surrounding items for ordering:', {
-            actualNewIndex,
-            prev: prevItem ? {
-                id: prevItem.id,
-                title: prevItem.title,
-                order: prevItem.order
-            } : 'None (using default "0")',
-            next: nextItem ? {
-                id: nextItem.id,
-                title: nextItem.title,
-                order: nextItem.order
-            } : 'None (using default "1000000")'
-        });
-
-        const beforeOrder = prevItem?.order || formatOrderString(0);
-        const afterOrder = nextItem?.order || formatOrderString(1000000);
-
-        console.log('Generating order between:', {
-            beforeOrder,
-            afterOrder,
-            explanation: 'Will generate a zero-padded numeric string that sorts lexicographically'
-        });
-
-        // Generate a new order string that numerically sits between the two items
-        const newOrder = generateOrderBetween(beforeOrder, afterOrder);
-
-        console.log('Order generation result:', {
-            inputBefore: beforeOrder,
-            inputAfter: afterOrder,
-            generatedOrder: newOrder,
-            verification: `${beforeOrder} < ${newOrder} < ${afterOrder}: ${normalizeOrderString(beforeOrder) < newOrder && newOrder < normalizeOrderString(afterOrder)}`
-        });
-
-        // Update local state with new order - create properly reordered array
-        const newPerformances = reorderArray(performances, oldIndex, newIndex);
-        newPerformances[newIndex] = { ...newPerformances[newIndex], order: newOrder };
-        
-        // Store original state for rollback
-        const originalPerformances = [...performances];
-        setPerformances(newPerformances);
-
-        console.log('Updated performance:', {
-            id: newPerformances[newIndex].id,
-            title: newPerformances[newIndex].title,
-            originalOrder: movedItem.order,
-            newOrder: newPerformances[newIndex].order
-        });
-
-        // Update in database
-        try {
-            console.log('Sending PATCH request to update performance order');
-            const response = await fetch(`/api/performances/${movedItem.id}`, {
-                method: 'PATCH',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    title: movedItem.title,
-                    composer: movedItem.composer,
-                    performers: movedItem.performers,
-                    order: newOrder,
-                }),
-            });
-
-            console.log('PATCH response status:', response.status);
-            const responseData = await response.json();
-            console.log('PATCH response data:', responseData);
-
-            if (!response.ok) {
-                throw new Error(responseData.error?.message || 'Failed to update performance order');
-            }
-        } catch (error) {
-            console.error('Error updating performance order:', error);
-            if (error instanceof Error) {
-                console.error('Error details:', {
-                    name: error.name,
-                    message: error.message,
-                    stack: error.stack
-                });
-            }
-            // Rollback to original state on error
-            setPerformances(originalPerformances);
-        }
+        setPerformances(reorderArray(performances, oldIndex, newIndex));
     };
 
     const onSubmitEdit = handleSubmitEditForm(async (data) => {
@@ -319,7 +251,7 @@ export default function Concert({ concert }: { concert: ConcertType }) {
 
             const requestBody = {
                 name: data.name,
-                date: new Date(data.date).toISOString(),
+                date: concertDateFromInput(data.date).toISOString(),
                 passcode: data.passcode,
                 frozen: data.frozen,
                 featured: data.featured,
@@ -379,20 +311,20 @@ export default function Concert({ concert }: { concert: ConcertType }) {
                 } : undefined}
             >
                 <Box className={playfair.className}>
-                    <Text 
-                        color="var(--text-secondary)" 
+                    <Text
+                        color="var(--text-secondary)"
                         fontSize="1.2rem"
                         mt={-6}
                         mb={6}
                         textAlign="center"
                         className={playfair.className}
                     >
-                        {new Date(concert.date).toLocaleDateString()}
+                        {formatConcertDate(concert.date)}
                         {concert.videoLink && (
                             <>
                                 {" / "}
-                                <Link 
-                                    href={concert.videoLink} 
+                                <Link
+                                    href={concert.videoLink}
                                     target="_blank"
                                     fontSize="1rem"
                                     rel="noopener noreferrer"
@@ -406,8 +338,7 @@ export default function Concert({ concert }: { concert: ConcertType }) {
                             </>
                         )}
                     </Text>
-                    
-                    {/* Wrap the items with DnD context if not frozen */}
+
                     {isFrozen ? (
                         <Box display="flex" flexDirection="column">
                             {performances.map((item) => (
@@ -439,6 +370,7 @@ export default function Concert({ concert }: { concert: ConcertType }) {
                                             concertId={concert.id}
                                             passcode={concert.passcode}
                                             isFrozen={isFrozen}
+                                            isReorderMode={isReorderMode}
                                         />
                                     ))}
                                 </Box>
@@ -446,16 +378,56 @@ export default function Concert({ concert }: { concert: ConcertType }) {
                         </DndContext>
                     )}
 
-                    {/* Add Performance Button */}
+                    {/* Action Buttons */}
                     {!isFrozen && (
-                        <Box mt={4}>
-                            <Button
-                                p={4}
-                                marginBottom={4}
-                                onClick={() => document.getElementById('add-performance-dialog-trigger')?.click()}
-                            >
-                                + New performance
-                            </Button>
+                        <Box mt={4} display="flex" gap={2} alignItems="center" flexWrap="wrap">
+                            {!isReorderMode && (
+                                <>
+                                    <Button
+                                        p={4}
+                                        marginBottom={4}
+                                        onClick={() => document.getElementById('add-performance-dialog-trigger')?.click()}
+                                    >
+                                        + New performance
+                                    </Button>
+                                    {isAdmin && (
+                                        <Button
+                                            p={4}
+                                            marginBottom={4}
+                                            variant="outline"
+                                            onClick={handleEnterReorderMode}
+                                        >
+                                            Reorder
+                                        </Button>
+                                    )}
+                                </>
+                            )}
+                            {isReorderMode && (
+                                <>
+                                    <Button
+                                        p={4}
+                                        marginBottom={4}
+                                        onClick={handleSaveOrder}
+                                        disabled={isSaving}
+                                    >
+                                        {isSaving ? 'Saving...' : 'Save Changes'}
+                                    </Button>
+                                    <Button
+                                        p={4}
+                                        marginBottom={4}
+                                        variant="outline"
+                                        onClick={handleCancelReorder}
+                                        disabled={isSaving}
+                                    >
+                                        Cancel
+                                    </Button>
+                                    {reorderError && (
+                                        <Text color="red.500" fontSize="sm" mb={4}>
+                                            {reorderError}
+                                        </Text>
+                                    )}
+                                </>
+                            )}
                         </Box>
                     )}
                 </Box>
@@ -546,18 +518,17 @@ export default function Concert({ concert }: { concert: ConcertType }) {
                                                 color="var(--text-primary)"
                                                 {...registerEditForm("name", {
                                                     required: "Name is required",
-                                                    value: concert.name
                                                 })}
                                             />
                                         </Field.Root>
                                         <Field.Root invalid={!!errorsEditForm.date}>
                                             <Field.Label>Date</Field.Label>
                                             <Input
+                                                type="date"
                                                 paddingLeft={1}
                                                 color="var(--text-primary)"
                                                 {...registerEditForm("date", {
                                                     required: "Date is required",
-                                                    value: concert.date.slice(0, 10)
                                                 })}
                                             />
                                         </Field.Root>
@@ -568,7 +539,6 @@ export default function Concert({ concert }: { concert: ConcertType }) {
                                                 color="var(--text-primary)"
                                                 {...registerEditForm("passcode", {
                                                     required: "Passcode is required",
-                                                    value: concert.passcode
                                                 })}
                                             />
                                         </Field.Root>
@@ -577,9 +547,7 @@ export default function Concert({ concert }: { concert: ConcertType }) {
                                             <Input
                                                 paddingLeft={1}
                                                 color="var(--text-primary)"
-                                                {...registerEditForm("videoLink", {
-                                                    value: concert.videoLink || ""
-                                                })}
+                                                {...registerEditForm("videoLink")}
                                                 placeholder="https://..."
                                             />
                                             <Text fontSize="sm" color="gray.500" mt={2}>

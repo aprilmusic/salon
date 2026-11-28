@@ -27,6 +27,7 @@ interface PerformanceProps {
     passcode: string;
     order: string;
     isFrozen?: boolean;
+    isReorderMode?: boolean;
 }
 
 type EditPerformanceFormValues = PerformanceUpdate;
@@ -76,6 +77,7 @@ export default function Performance({
     passcode,
     order,
     isFrozen = false,
+    isReorderMode = false,
 }: PerformanceProps) {
     const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
     const [enteredPassword, setEnteredPassword] = useState("");
@@ -91,7 +93,7 @@ export default function Performance({
         isDragging
     } = useSortable({
         id,
-        disabled: isFrozen,
+        disabled: isFrozen || !isReorderMode,
     });
 
     const {
@@ -111,11 +113,10 @@ export default function Performance({
         transform: CSS.Transform.toString(transform),
         transition,
         opacity: isDragging ? 0.5 : 1,
-        cursor: isFrozen ? 'default' : 'grab',
+        cursor: isReorderMode ? 'grab' : 'default',
     };
 
     const handleOpenEditDialog = () => {
-        console.log('handleOpenEditDialog');
         setIsEditDialogOpen(true);
         resetEditForm({
             title,
@@ -153,66 +154,65 @@ export default function Performance({
             <ItemCard
                 ref={setNodeRef}
                 style={style}
-                {...(!isFrozen ? { ...attributes } : {})}
+                {...(isReorderMode ? { ...attributes } : {})}
                 isDraggable={true}
                 isFrozen={isFrozen}
                 title={isFrozen ? "This concert is frozen. Performances cannot be reordered." : ""}
                 padding={`var(--item-padding-v) 0`}
             >
-                <Box 
-                    display="flex" 
-                    justifyContent="space-between" 
+                <Box
+                    display="flex"
+                    justifyContent="space-between"
                     alignItems="baseline"
                     className={playfair.className}
                     mb={1}
                     width="100%"
-                    {...(!isFrozen ? { ...listeners } : {})}
+                    {...(isReorderMode ? { ...listeners } : {})}
                 >
-                    <Text 
+                    <Text
                         fontSize="var(--perf-title-size)"
                         fontWeight="600"
                         color="var(--text-primary)"
                         fontStyle="italic"
-                        maxWidth="40%"
+                        flex="0 1 auto"
+                        maxWidth="52%"
+                        minWidth={0}
                     >
                         {title}
                     </Text>
-                    <Box 
-                        display="flex" 
-                        alignItems="baseline"
-                        flex="1"
-                        minWidth="0"
+                    <Box
+                        flex="1 1 12px"
+                        minWidth="12px"
+                        overflow="hidden"
+                        alignSelf="baseline"
                     >
-                        <Text 
-                            as="span" 
-                            color="var(--text-secondary)" 
+                        <Text
+                            as="span"
+                            color="var(--text-secondary)"
                             fontSize="var(--perf-composer-size)"
-                            mx={2}
-                            flexGrow={1}
+                            display="block"
                             overflow="hidden"
-                            style={{
-                                width: "100%",
-                                textOverflow: "clip",
-                                whiteSpace: "nowrap",
-                                letterSpacing: "0.5em"
-                            }}
+                            whiteSpace="nowrap"
+                            letterSpacing="0.35em"
                         >
-                            {".".repeat(500)}
-                        </Text>
-                        <Text 
-                            fontSize="var(--perf-composer-size)"
-                            fontWeight="600"
-                            color="var(--text-primary)"
-                            textAlign="right"
-                            maxWidth="40%"
-                        >
-                            {composer}
+                            {".".repeat(80)}
                         </Text>
                     </Box>
+                    <Text
+                        fontSize="var(--perf-composer-size)"
+                        fontWeight="600"
+                        color="var(--text-primary)"
+                        textAlign="right"
+                        flex="0 0 auto"
+                        whiteSpace="nowrap"
+                        pl={2}
+                    >
+                        {composer}
+                    </Text>
                 </Box>
                 <Box display="flex" justifyContent="space-between" alignItems="flex-start">
-                    <Text 
-                        color="var(--text-tertiary)" 
+                    <Text
+                        color="var(--text-tertiary)"
                         fontSize="var(--perf-performers-size)"
                         className={playfair.className}
                         ml={4}
@@ -221,8 +221,8 @@ export default function Performance({
                         {performers}
                     </Text>
 
-                    {/* Edit button - only enabled if not frozen */}
-                    {!isFrozen && (
+                    {/* Edit button - only shown when not frozen and not in reorder mode */}
+                    {!isFrozen && !isReorderMode && (
                         <Button
                             size="sm"
                             variant="outline"
@@ -308,7 +308,7 @@ export default function Performance({
                                     <Text mb={3} color="var(--text-secondary)" fontSize="sm" fontWeight="600">
                                         Danger Zone
                                     </Text>
-                                    
+
                                     <Box mb={3}>
                                         <Field.Root>
                                             <Field.Label>Enter concert password to delete this performance</Field.Label>
@@ -325,7 +325,7 @@ export default function Performance({
                                             )}
                                         </Field.Root>
                                     </Box>
-                                    
+
                                     <Button
                                         onClick={handleDeleteConfirm}
                                         colorScheme="red"

@@ -1,15 +1,17 @@
 "use client"
 
+import Head from "next/head";
 import { Playfair_Display } from "next/font/google";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form"
 import { GetConcertsResponse, getConcertsResponseSchema, createConcertResponseSchema } from "../api/concerts/index";
 import {
     Box, Button, Container, Text,
-    Dialog, Field, Input, Portal, Stack
+    Dialog, Field, Input, Portal, Stack, Spinner
 } from "@chakra-ui/react";
 import { useAdmin } from "@/lib/hooks/useAdmin";
 import { Program } from "@/components/ui/Program";
+import { formatConcertDate } from "@/lib/dates";
 
 const playfair = Playfair_Display({
     subsets: ["latin"],
@@ -27,6 +29,7 @@ export default function ConcertListPage() {
 
     const [concerts, setConcerts] = useState<GetConcertsResponse | null>(null);
     const [isLoading, setIsLoading] = useState(false);
+    const [loaded, setLoaded] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [concertToDelete, setConcertToDelete] = useState<string | null>(null);
 
@@ -60,7 +63,7 @@ export default function ConcertListPage() {
                 },
                 body: JSON.stringify({
                     name,
-                    date: new Date(dateString),
+                    date: dateString,
                     passcode,
                     performances: [],
                 }),
@@ -116,6 +119,9 @@ export default function ConcertListPage() {
                 setConcerts(getConcertsResponseSchema.parse(data));
             } catch (error) {
                 console.error('Error fetching concerts:', error);
+                setError('Could not load concerts.');
+            } finally {
+                setLoaded(true);
             }
         }
         console.log('fetching concerts')
@@ -141,7 +147,7 @@ export default function ConcertListPage() {
         ? concerts.result.map((concert) => ({
             id: concert.id,
             title: concert.name || "Salon",
-            rightText: new Date(concert.date).toLocaleDateString(),
+            rightText: formatConcertDate(concert.date),
             description: concert.performances.map(perf => perf.title).join(", "),
             additionalInfo: isAdmin ? `Passcode: ${concert.passcode}` : undefined,
             onClick: () => {
@@ -160,7 +166,16 @@ export default function ConcertListPage() {
             minH="100vh"
             bg="var(--background)"
         >
+            <Head>
+                <title>All concerts · SFSalon.art</title>
+            </Head>
             <div className="content-container">
+                {!loaded ? (
+                    <Box minH="50vh" display="flex" alignItems="center" justifyContent="center">
+                        <Spinner />
+                    </Box>
+                ) : (
+                <>
                 <Program
                     title="All concerts"
                     items={programItems}
@@ -198,7 +213,7 @@ export default function ConcertListPage() {
                                                 </Field.Root>
                                                 <Field.Root>
                                                     <Field.Label>Date</Field.Label>
-                                                    <Input paddingLeft={1} color="var(--text-primary)" {...registerConcertForm("dateString")} />
+                                                    <Input type="date" paddingLeft={1} color="var(--text-primary)" {...registerConcertForm("dateString", { required: "Date is required" })} />
                                                 </Field.Root>
                                                 <Field.Root invalid={!!errorsConcertForm.passcode}>
                                                     <Field.Label>passcode</Field.Label>
@@ -261,6 +276,8 @@ export default function ConcertListPage() {
                         </Dialog.Positioner>
                     </Portal>
                 </Dialog.Root>
+                </>
+                )}
             </div>
         </Box>
     );

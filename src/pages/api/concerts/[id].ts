@@ -3,11 +3,10 @@ import { NextApiResponse } from 'next'
 import { NextApiRequest } from 'next'
 import { z } from 'zod'
 import { concertSchema, makeResponseSchema } from '@/lib/types'
-import { parse } from 'cookie'
+import { isAdminRequest } from '@/lib/adminAuth'
+import { concertDateFromInput } from '@/lib/dates'
 
 const prisma = new PrismaClient()
-const ADMIN_COOKIE_NAME = 'admin_token';
-const ADMIN_COOKIE_VALUE = process.env.ADMIN_SECRET || 'your-secure-secret-here';
 
 export default async function requestHandler(request: NextApiRequest, response: NextApiResponse) {
     if (request.method === 'GET') {
@@ -15,6 +14,9 @@ export default async function requestHandler(request: NextApiRequest, response: 
         const result = await handleGetConcertById(getConcertByIdParamsSchema.parse(request.query))
         return response.status(200).json(result)
     } else if (request.method === 'PATCH') {
+        if (!isAdminRequest(request)) {
+            return response.status(401).json({ success: false, error: { message: 'Unauthorized' } });
+        }
         console.log('PATCH concert:', request.query.id);
         console.log('Request body:', request.body);
         const parsedData = handleUpdateConcertByIdParamsSchema.parse({ ...request.query, ...request.body });
@@ -22,10 +24,7 @@ export default async function requestHandler(request: NextApiRequest, response: 
         const result = await handleUpdateConcertById(parsedData);
         return response.status(200).json(result)
     } else if (request.method === 'DELETE') {
-        const cookies = parse(request.headers.cookie || '');
-        const adminToken = cookies[ADMIN_COOKIE_NAME];
-
-        if (adminToken !== ADMIN_COOKIE_VALUE) {
+        if (!isAdminRequest(request)) {
             return response.status(401).json({ success: false, error: { message: 'Unauthorized' } });
         }
 
@@ -113,16 +112,19 @@ export const handleUpdateConcertByIdResponseSchema = makeResponseSchema(concertS
 export type HandleUpdateConcertByIdResponse = z.infer<typeof handleUpdateConcertByIdResponseSchema>
 
 async function handleUpdateConcertById(
-    { id, ...data }: HandleUpdateConcertByIdParams,
+    { id, date, ...data }: HandleUpdateConcertByIdParams,
 ): Promise<HandleUpdateConcertByIdResponse> {
     try {
-        console.log('Update concert params:', { id, data });
+        console.log('Update concert params:', { id, date, data });
 
         const result = await prisma.concert.update({
             where: {
                 id
             },
-            data,
+            data: {
+                ...data,
+                ...(date !== undefined ? { date: concertDateFromInput(date) } : {}),
+            },
             include: {
                 performances: {
                     orderBy: {
